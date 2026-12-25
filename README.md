@@ -117,7 +117,7 @@ exchange-fee-tier-optimizer cancel --journal eth-live.jsonl --live --confirm-liv
 
 ## SDKs and instruments
 
-This independent project uses the Siebly SDKs because their typed clients, request signing and WebSocket reconnect support make the exchanges easy to work with. This CLI takes REST snapshots. The clients retain their original broker and referral attribution.
+This project uses the Siebly SDKs because their typed clients, request signing and WebSocket reconnect support make the exchanges easy to work with. This CLI takes REST snapshots. The clients retain their original broker and referral attribution.
 
 | Exchange    | Spot / perpetual instruments                                                                                                                                                   | npm                                                                              | GitHub                                                |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ----------------------------------------------------- |
@@ -169,6 +169,89 @@ The following opt-in smoke test contacts public exchange APIs. It compares all t
 
 ```sh
 FEE_OPT_LIVE_DATA=1 npm run test:live
+```
+
+### Verified live output (2026-12-25)
+
+```sh
+FEE_OPT_LIVE_DATA=1 npm run test:live
+# Verified ten spot comparisons.
+# Verified ten perp comparisons.
+```
+
+Excerpt from `exchange-fee-tier-optimizer compare-fees --symbol ETH --market perp --notional-usd 10000 --fallback-ioc`:
+
+```json
+{
+  "errors": [],
+  "rankedCount": 30,
+  "exchangesCovered": 10,
+  "top3": [
+    {
+      "exchange": "kraken",
+      "market": "perp",
+      "symbol": "PF_ETHUSD",
+      "strategy": "maker",
+      "arrivalMid": 1569.95,
+      "makerBps": 2,
+      "takerBps": 5,
+      "costBps": 1.6815
+    },
+    {
+      "exchange": "htx",
+      "market": "perp",
+      "symbol": "ETH-USDT",
+      "strategy": "maker",
+      "arrivalMid": 1570.035,
+      "makerBps": 2,
+      "takerBps": 6,
+      "costBps": 1.7133
+    },
+    {
+      "exchange": "kucoin",
+      "market": "perp",
+      "symbol": "ETHUSDTM",
+      "strategy": "maker",
+      "arrivalMid": 1570.875,
+      "makerBps": 2,
+      "takerBps": 6,
+      "costBps": 1.7135
+    }
+  ]
+}
+```
+
+Output from `exchange-fee-tier-optimizer plan --exchange gateio --symbol ETH --market spot --notional-usd 75 --max-chases 2 --fallback-ioc`:
+
+```json
+{
+  "exchange": "gateio",
+  "market": "spot",
+  "base": "ETH",
+  "tick": 0.01,
+  "lot": 0.0001,
+  "contract": 1,
+  "minSize": 0.001,
+  "minNotional": 3,
+  "dryRun": true,
+  "symbol": "ETH_USDT",
+  "arrivalMid": 1570.505,
+  "side": "buy",
+  "notionalUsd": 75,
+  "maxNotionalUsd": 100,
+  "maxOpenOrders": 5,
+  "maxChases": 2,
+  "maxChaseBps": 25,
+  "maxSlippageBps": 50,
+  "maxSpreadBps": 50,
+  "requoteMs": 1000,
+  "offsetBps": 0,
+  "fallbackIoc": true,
+  "fillProbability": 0.5,
+  "price": 1570.5,
+  "quantity": 0.0477,
+  "ioc": false
+}
 ```
 
 MIT license.
