@@ -72,9 +72,15 @@ export function quote(b, s, arrival, quantity, ioc) {
         .div(positive(arrival))
         .times(10000);
     check(ioc
-        ? distance.times(buy ? 1 : -1).lte(s.maxSlippageBps)
+        ? distance.times(buy ? 1 : -1).lte(s.maxSlippageBps) &&
+            new Decimal(price)
+                .minus(mid(b))
+                .times(buy ? 10000 : -10000)
+                .div(mid(b))
+                .lte(s.maxSlippageBps)
         : distance.abs().lte(s.maxChaseBps), ioc ? "Slippage bound exceeded" : "Chase bound exceeded");
     check(price > 0 &&
+        quantity > 0 &&
         quantity >= b.minSize &&
         new Decimal(quantity).times(price).gte(b.minNotional), "Below instrument minimum");
     return { price, quantity, ioc };
