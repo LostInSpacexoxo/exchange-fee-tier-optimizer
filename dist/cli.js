@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
-import { compare, plan, settings, execute, cancel, status, publicSnapshot, exchanges, } from "./index.js";
+import { compareFees, plan, settings, execute, cancel, status, publicSnapshot, exchanges, } from "./index.js";
 import { check, InputError } from "./types.js";
 import { disclosure, validateTarget } from "./venues/index.js";
 const help = `exchange-fee-tier-optimizer 0.1.0
@@ -14,10 +14,10 @@ cancel        Cancel open orders owned by --journal PATH
 
 Market: --exchange NAME or --exchanges CSV (compare), --symbol ETH, --market spot|perp
 Order: --side buy|sell --notional-usd 100 --offset-bps 0
-Model: --maker-bps N --taker-bps N --fee-tiers FILE --fill-probability 0.5
+Model: --tier standard|vip1 --maker-bps N --taker-bps N --fee-tiers FILE --fill-probability 0.5
 Bounds: --max-notional-usd 100 --max-open-orders 5 --max-chases 3 --max-chase-bps 25
         --requote-ms 1000 --max-slippage-bps 50 --max-spread-bps 50 --fallback-ioc
-Execution: --journal PATH [--resume] [--live --confirm-live]
+Execution: --journal PATH [--resume] [--dry-run | --live --confirm-live]
 Venues: ${exchanges.join(", ")}
 
 Plan always simulates. Execution defaults to dry-run.
@@ -42,11 +42,13 @@ const strings = [
     "side",
     "journal",
     "fee-tiers",
+    "tier",
     "maker-bps",
     "taker-bps",
     ...nums,
 ];
 const flags = [
+    "dry-run",
     "live",
     "confirm-live",
     "fallback-ioc",
@@ -94,21 +96,28 @@ async function main() {
     check(positionals.length === 1 &&
         ["compare-fees", "plan", "execute", "status", "cancel"].includes(cmd), "Unknown command. See --help.");
     const live = a.live === true, confirmLive = a["confirm-live"] === true;
-    check(live === confirmLive, "Live operation requires both --live and --confirm-live");
+    check(live === confirmLive && !(live && a["dry-run"]), "Live operation requires both --live and --confirm-live");
     check(!live || cmd === "execute" || cmd === "cancel", "Live mode applies only to execute and cancel");
     const journal = String(a.journal ?? "");
     if (["execute", "status", "cancel"].includes(cmd))
         check(journal, "Supply --journal PATH");
     check(!a.resume || cmd === "execute", "Resume applies to execute");
+    if (cmd === "status" || cmd === "cancel") {
+        const allowed = cmd === "cancel"
+            ? ["journal", "live", "confirm-live", "dry-run"]
+            : ["journal"];
+        check(Object.keys(a).every((k) => allowed.includes(k)), "This command takes its target from the journal");
+    }
     if (cmd === "status") {
         json(status(journal));
         return;
     }
     if (cmd === "cancel") {
-        if (!live && status(journal).header?.live) {
+        const recorded = live ? undefined : status(journal);
+        if (recorded?.header?.live) {
             json({
                 dryRun: true,
-                openOrders: status(journal).orders.filter((x) => !x.terminal),
+                openOrders: recorded.orders.filter((x) => !x.terminal),
             });
             return;
         }
@@ -133,30 +142,40 @@ async function main() {
     if (cmd === "compare-fees") {
         check(!(a.exchange && a.exchanges), "Choose --exchange or --exchanges");
         const names = String(a.exchanges ?? a.exchange ?? exchanges.join(",")).split(",");
-        names.forEach((exchange) => validateTarget({ exchange, market, base }));
+        const tier = a.tier ?? "standard";
+        check(tier === "standard" || tier === "vip1", "Choose --tier standard or vip1");
         const tiers = a["fee-tiers"]
             ? JSON.parse(readFileSync(String(a["fee-tiers"]), "utf8"))
             : {};
+        check(tiers && typeof tiers === "object" && !Array.isArray(tiers), "Invalid fee-tier file");
+        for (const [venue, markets] of Object.entries(tiers)) {
+            check(exchanges.includes(venue) &&
+                markets &&
+                typeof markets === "object", "Invalid fee-tier venue");
+            for (const [kind, fees] of Object.entries(markets)) {
+                check(["spot", "perp"].includes(kind) &&
+                    fees &&
+                    typeof fees === "object" &&
+                    Object.keys(fees).length, "Invalid fee-tier market");
+                for (const [role, bps] of Object.entries(fees))
+                    check(["maker", "taker"].includes(role) && Number.isFinite(bps), "Invalid fee-tier rate");
+            }
+        }
         const maker = a["maker-bps"] === undefined ? undefined : finite(a["maker-bps"]), taker = a["taker-bps"] === undefined ? undefined : finite(a["taker-bps"]);
-        const results = await Promise.all([...new Set(names)].map(async (exchange) => {
-            const f = { ...tiers[exchange]?.[market] };
-            if (maker !== undefined)
-                f.maker = maker;
-            if (taker !== undefined)
-                f.taker = taker;
-            try {
-                const b = await publicSnapshot({ exchange, market, base });
-                return { rows: compare(exchange, market, b, s, f) };
-            }
-            catch (e) {
-                return { error: { exchange, reason: message(e) } };
-            }
-        }));
-        const ranked = results
-            .flatMap((x) => x.rows ?? [])
-            .sort((a, b) => (a.costBps ?? Infinity) - (b.costBps ?? Infinity)), errors = results.flatMap((x) => (x.error ? [x.error] : []));
-        json({ base, market, ranked, errors });
-        if (errors.length)
+        const result = await compareFees({
+            base,
+            market,
+            exchanges: names,
+            settings: s,
+            tier,
+            overrides: tiers,
+            fees: {
+                ...(maker !== undefined ? { maker } : {}),
+                ...(taker !== undefined ? { taker } : {}),
+            },
+        });
+        json(result);
+        if (result.errors.length)
             process.exitCode = 1;
         return;
     }

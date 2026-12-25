@@ -51,7 +51,9 @@ export interface Fees {
     taker: number;
 }
 export declare const rates: Record<Exchange, Record<Market, [number, number]>>;
-export declare function compare(exchange: Exchange, market: Market, b: Snapshot, input?: Partial<Settings>, override?: Partial<Fees>): {
+export declare const vipRates: typeof rates;
+export type FeeTier = "standard" | "vip1";
+export declare function compare(exchange: Exchange, market: Market, b: Snapshot, input?: Partial<Settings>, override?: Partial<Fees>, tier?: FeeTier): {
     fillProbability: number;
     chaseCostUsd: number;
     breakEvenFillProbability: number | null;
@@ -62,12 +64,19 @@ export declare function compare(exchange: Exchange, market: Market, b: Snapshot,
     spreadUsd: number;
     slippageUsd: number;
     strategy: string;
+    tier: FeeTier;
+    tick: number;
+    lot: number;
+    minSize: number;
+    minNotional: number;
+    contract: number;
     exchange: "gateio" | "kucoin" | "coinbase" | "hyperliquid" | "kraken" | "htx" | "binance" | "bybit" | "okx" | "bitget";
     market: Market;
     symbol: string;
     quantity: number;
     arrivalMid: number;
     makerBps: number;
+    builderFeeBps: number;
     takerBps: number;
     spreadBps: number;
 }[];

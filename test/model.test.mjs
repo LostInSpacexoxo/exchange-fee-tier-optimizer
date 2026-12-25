@@ -44,3 +44,66 @@ test("model decomposes maker and multi-level taker cost", () => {
   assert.ok(Math.abs(maker.costUsd - (-0.05 + 99.95 * 0.0002)) < 1e-10);
   assert.ok(Math.abs(taker.costUsd - (0.09 + 100.09 * 0.0005)) < 1e-10);
 });
+test("VIP tier and partial overrides with maker rebates", () => {
+  const rows = compare(
+    "bybit",
+    "perp",
+    snapshot,
+    { notionalUsd: 100, fallbackIoc: true, maxChaseBps: 20 },
+    { maker: -1 },
+    "vip1",
+  );
+  const [maker, taker, hybrid] = rows;
+  assert.equal(taker.takerBps, 4);
+  assert.equal(maker.makerBps, -1);
+  assert.ok(
+    Math.abs(hybrid.costUsd - (maker.costUsd + taker.costUsd + 0.2) / 2) <
+      1e-10,
+  );
+  assert.ok(
+    Math.abs(
+      hybrid.breakEvenFillProbability -
+        0.2 / (taker.costUsd + 0.2 - maker.costUsd),
+    ) < 1e-10,
+  );
+});
+test("sell rounds away from touch and insufficient depth remains unrankable", () => {
+  const s = settings({ side: "sell", offsetBps: 1, notionalUsd: 100 });
+  assert.equal(plan(snapshot, s).price, 100.1);
+  const rows = compare(
+    "bybit",
+    "perp",
+    { ...snapshot, bids: [[99.95, 0.01]] },
+    s,
+  );
+  assert.equal(rows[1].costUsd, null);
+  assert.match(rows[1].reason, /depth/);
+});
+test("builder fee applies to spot sells and perpetuals, and unaffordable lots have no rankable cost", () => {
+  for (const [market, side, bps] of [
+    ["spot", "buy", 0],
+    ["spot", "sell", 10],
+    ["perp", "buy", 10],
+  ]) {
+    const [r] = compare(
+      "hyperliquid",
+      market,
+      snapshot,
+      { side },
+      { maker: 0, taker: 0 },
+    );
+    assert.equal(r.builderFeeBps, bps);
+    assert.ok(
+      Math.abs(
+        r.feeUsd -
+          (r.quantity * (side === "buy" ? 99.95 : 100.05) * bps) / 10000,
+      ) < 1e-10,
+    );
+  }
+  for (const r of compare("coinbase", "perp", {
+    ...snapshot,
+    lot: 10,
+    minSize: 10,
+  }))
+    assert.equal(r.costUsd, null);
+});

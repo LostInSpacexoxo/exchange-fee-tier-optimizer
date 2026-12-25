@@ -103,24 +103,39 @@ export function plan(b, input = {}) {
 export const rates = {
     gateio: { spot: [10, 10], perp: [2, 5] },
     kucoin: { spot: [10, 10], perp: [2, 6] },
-    coinbase: { spot: [60, 120], perp: [2, 4] },
+    coinbase: { spot: [50, 90], perp: [9.5, 10] },
     hyperliquid: { spot: [4, 7], perp: [1.5, 4.5] },
-    kraken: { spot: [25, 40], perp: [2, 5] },
-    htx: { spot: [20, 20], perp: [2, 5] },
+    kraken: { spot: [40, 80], perp: [2, 5] },
+    htx: { spot: [20, 20], perp: [2, 6] },
     binance: { spot: [10, 10], perp: [2, 5] },
     bybit: { spot: [10, 10], perp: [2, 5.5] },
     okx: { spot: [8, 10], perp: [2, 5] },
     bitget: { spot: [10, 10], perp: [2, 6] },
 };
-export function compare(exchange, market, b, input = {}, override = {}) {
-    const s = settings(input), [m, t] = rates[exchange][market], maker = override.maker ?? m, taker = override.taker ?? t;
+export const vipRates = {
+    gateio: { spot: [9.9, 9.9], perp: [2, 5] },
+    kucoin: { spot: [9.5, 10], perp: [1.8, 6] },
+    coinbase: { spot: [6, 10], perp: [4.5, 5] },
+    hyperliquid: { spot: [3, 6], perp: [1.2, 4] },
+    kraken: { spot: [30, 60], perp: [1.75, 4.5] },
+    htx: { spot: [16, 17], perp: [2, 5.5] },
+    binance: { spot: [9, 10], perp: [1.8, 5] },
+    bybit: { spot: [6.75, 8], perp: [1.8, 4] },
+    okx: { spot: [6.75, 8], perp: [1.6, 4.5] },
+    bitget: { spot: [8, 8], perp: [1.9, 6] },
+};
+export function compare(exchange, market, b, input = {}, override = {}, tier = "standard") {
+    const s = settings(input), [m, t] = (tier === "vip1" ? vipRates : rates)[exchange][market], maker = override.maker ?? m, taker = override.taker ?? t;
     check(Number.isFinite(maker) && Number.isFinite(taker), "Invalid fee rate");
     const arrival = mid(b), quantity = round(new Decimal(s.notionalUsd).div(arrival), b.lot), sign = s.side === "buy" ? 1 : -1;
-    check(quantity > 0 && quantity >= b.minSize, "Below instrument minimum");
+    const undersized = quantity <= 0 || quantity < b.minSize;
     const value = arrival * quantity, makerPrice = passive(b, s), touch = s.side === "buy" ? b.asks[0][0] : b.bids[0][0];
+    const builderFeeBps = exchange === "hyperliquid" && (market === "perp" || s.side === "sell")
+        ? 10
+        : 0;
     function costs(price, fee, reference) {
         return {
-            feeUsd: (quantity * price * fee) / 10000,
+            feeUsd: (quantity * price * (fee + builderFeeBps)) / 10000,
             spreadUsd: sign * (reference - arrival) * quantity,
             slippageUsd: sign * (price - reference) * quantity,
         };
@@ -128,12 +143,19 @@ export function compare(exchange, market, b, input = {}, override = {}) {
     const makerCost = costs(makerPrice, maker, s.side === "buy" ? b.bids[0][0] : b.asks[0][0]);
     const sum = (c) => c.feeUsd + c.spreadUsd + c.slippageUsd;
     const common = {
+        tier,
+        tick: b.tick,
+        lot: b.lot,
+        minSize: b.minSize,
+        minNotional: b.minNotional,
+        contract: b.contract,
         exchange,
         market,
         symbol: b.symbol,
         quantity,
         arrivalMid: arrival,
         makerBps: maker,
+        builderFeeBps,
         takerBps: taker,
         spreadBps: ((b.asks[0][0] - b.bids[0][0]) / arrival) * 10000,
     };
@@ -152,7 +174,9 @@ export function compare(exchange, market, b, input = {}, override = {}) {
         };
     }
     const rows = [
-        row("maker", makerCost, 1, 0, null, makerPrice * quantity < b.minNotional ? "Below instrument minimum" : null),
+        row("maker", makerCost, 1, 0, null, undersized || makerPrice <= 0 || makerPrice * quantity < b.minNotional
+            ? "Below instrument minimum"
+            : null),
     ];
     let walked;
     try {
@@ -162,14 +186,21 @@ export function compare(exchange, market, b, input = {}, override = {}) {
         walked = null;
     }
     const takerCost = costs(walked?.average ?? touch, taker, touch);
-    rows.push(row("taker", takerCost, 1, 0, null, !walked
-        ? "Insufficient displayed depth"
-        : quantity * (walked?.average ?? 0) < b.minNotional
-            ? "Below instrument minimum"
-            : null));
+    rows.push(row("taker", takerCost, 1, 0, null, undersized
+        ? "Below instrument minimum"
+        : !walked
+            ? "Insufficient displayed depth"
+            : quantity * (walked?.average ?? 0) < b.minNotional
+                ? "Below instrument minimum"
+                : null));
     // p is the probability of filling during the entire maker window. Charge adverse movement
     // on a missed maker fill that crosses, using the configured chase budget as a stress estimate.
-    const p = s.fillProbability, miss = 1 - p, penalty = s.maxChases > 0 ? (value * s.maxChaseBps) / 10000 : 0;
+    const p = s.fillProbability, miss = 1 - p, slippageRoom = walked
+        ? Math.max(0, s.maxSlippageBps -
+            ((sign * (walked.last - arrival)) / arrival) * 10000)
+        : 0, penalty = s.maxChases > 0
+        ? (value * Math.min(s.maxChaseBps, slippageRoom)) / 10000
+        : 0;
     const fallback = sum(takerCost) + penalty, delta = fallback - sum(makerCost);
     let reason = rows[0].reason;
     try {
