@@ -11,6 +11,18 @@ export function validId(id) {
 export function filled(s) {
     return s.orders.reduce((v, o) => v.plus(o.filled), new Decimal(0));
 }
+export function summary(s) {
+    const total = filled(s);
+    return {
+        ...s,
+        filledQuantity: total.toNumber(),
+        remainingQuantity: s.header
+            ? new Decimal(s.header.quantity).minus(total).toNumber()
+            : null,
+        openOrderIds: s.orders.filter((o) => o.id && !o.terminal).map((o) => o.id),
+        unacknowledgedIntent: s.orders.some((o) => !o.id),
+    };
+}
 export function exposure(s) {
     return s.orders.reduce((v, o) => v.plus(new Decimal(o.filled).times(o.price)), new Decimal(0));
 }
@@ -104,7 +116,7 @@ function load(fd) {
 export function status(path) {
     const fd = openSync(path, fs.O_RDONLY | fs.O_NOFOLLOW);
     try {
-        return load(fd);
+        return summary(load(fd));
     }
     finally {
         closeSync(fd);
@@ -134,10 +146,31 @@ export async function locked(path, resume, fn) {
             }
             const append = (e) => {
                 apply(state, e);
-                writeFileSync(fd, JSON.stringify({ ...e, time: new Date().toISOString() }) + "\n");
+                writeFileSync(fd, JSON.stringify({
+                    ...e,
+                    ...(e.type === "observed"
+                        ? { cumulativeFilled: filled(state).toNumber() }
+                        : {}),
+                    ...(e.type === "intent"
+                        ? {
+                            stage: e.ioc
+                                ? "fallback-ioc"
+                                : e.attempt
+                                    ? "chase"
+                                    : "initial",
+                        }
+                        : {}),
+                    time: new Date().toISOString(),
+                }) + "\n");
                 fsyncSync(fd);
             };
             return await fn({ state, append });
+        }
+        catch (error) {
+            // Only a new, empty file can predate the first durable event.
+            if (!resume && fstatSync(fd).size === 0)
+                unlinkSync(path);
+            throw error;
         }
         finally {
             closeSync(fd);

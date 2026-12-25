@@ -1,3 +1,4 @@
+import { Decimal } from "decimal.js";
 import { RestClient } from "@siebly/hyperliquid-api";
 import { book, check, instrument, num, state, unit, } from "../types.js";
 export const hyperliquid = (market, base, { privateKey, account }, baseUrl) => {
@@ -47,7 +48,9 @@ export const hyperliquid = (market, base, { privateKey, account }, baseUrl) => {
             const r = await c.getOrderStatus({ oid: id });
             check(r.status === "order", "Unknown Hyperliquid order");
             const { order, status } = r.order;
-            return state(status, status === "filled" ? order.origSz : num(order.origSz) - num(order.sz), [
+            return state(status, status === "filled"
+                ? order.origSz
+                : new Decimal(num(order.origSz)).minus(num(order.sz)).toNumber(), [
                 "filled",
                 "canceled",
                 "rejected",

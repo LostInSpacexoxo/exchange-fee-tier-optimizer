@@ -1,3 +1,4 @@
+import { Decimal } from "decimal.js";
 import { RestClient } from "gateio-api";
 import {
   book,
@@ -61,7 +62,8 @@ export const gateio: Factory = (
         const r = await c.getSpotOrder({ currency_pair, order_id });
         return state(
           r.status,
-          r.filled_amount ?? num(r.amount) - num(r.left),
+          r.filled_amount ??
+            new Decimal(num(r.amount)).minus(num(r.left)).toNumber(),
           ["closed", "cancelled"],
           ["open"],
         );
@@ -99,21 +101,25 @@ export const gateio: Factory = (
         .length;
     },
     async place(contract, o) {
-      return (
-        await c.submitFuturesOrder({
-          settle,
-          contract,
-          price: o.price,
-          size: Number(o.size) * (o.side === "buy" ? 1 : -1),
-          tif: o.ioc ? "ioc" : "poc",
-        })
-      ).id;
+      const r = await c.submitFuturesOrder({
+        settle,
+        contract,
+        price: o.price,
+        size: Number(o.size) * (o.side === "buy" ? 1 : -1),
+        tif: o.ioc ? "ioc" : "poc",
+      });
+      return "id_string" in r && typeof r.id_string === "string"
+        ? r.id_string
+        : r.id;
     },
     async inspect(_, order_id) {
       const r = await c.getFuturesOrder({ settle, order_id });
       return state(
         r.status,
-        Math.abs(r.size) - Math.abs(Number(r.left)),
+        new Decimal(r.size)
+          .abs()
+          .minus(new Decimal(num(r.left, -Infinity)).abs())
+          .toNumber(),
         ["finished"],
         ["open"],
       );

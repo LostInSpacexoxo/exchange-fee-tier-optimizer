@@ -24,6 +24,7 @@ export const coinbase = (market, base, { apiKey, apiSecret }, baseUrl) => {
                             d?.contract_root_unit,
                             p.base_display_symbol,
                             p.base_currency_id,
+                            { ETP: "ETH", BIP: "BTC" }[p.product_id.split("-")[0]],
                         ].some((x) => x?.toUpperCase() === base));
                 });
             check(r && !r.trading_disabled && !r.is_disabled && !r.cancel_only, "No active Coinbase product");

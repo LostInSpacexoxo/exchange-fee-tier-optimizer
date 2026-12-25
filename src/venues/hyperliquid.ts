@@ -1,3 +1,4 @@
+import { Decimal } from "decimal.js";
 import { RestClient } from "@siebly/hyperliquid-api";
 import {
   book,
@@ -79,7 +80,9 @@ export const hyperliquid: Factory = (
       const { order, status } = r.order;
       return state(
         status,
-        status === "filled" ? order.origSz : num(order.origSz) - num(order.sz),
+        status === "filled"
+          ? order.origSz
+          : new Decimal(num(order.origSz)).minus(num(order.sz)).toNumber(),
         [
           "filled",
           "canceled",

@@ -281,3 +281,28 @@ test("chase distance can trigger an earlier price-limited IOC", async (t) => {
   );
   assert.equal(s.orders[1].price, 100.31);
 });
+test("initial snapshot failure permits retry on the same path", async (t) => {
+  const { options, venue, journal } = setup(t);
+  venue.snapshot = async () => {
+    throw Error("offline");
+  };
+  await assert.rejects(execute(target, options), /offline/);
+  venue.snapshot = async () => snap;
+  await execute(target, options);
+  assert.equal(status(journal).filledQuantity, 0.9);
+  assert.equal(status(journal).remainingQuantity, 0);
+});
+test("live mode requires venue credentials before creating an order", async (t) => {
+  const { options, venue } = setup(t);
+  const saved = process.env.GATEIO_API_KEY;
+  delete process.env.GATEIO_API_KEY;
+  t.after(() => {
+    if (saved !== undefined) process.env.GATEIO_API_KEY = saved;
+  });
+  venue.snapshot = () =>
+    assert.fail("Private preflight must precede network use");
+  await assert.rejects(
+    execute(target, { ...options, live: true, confirmLive: true }),
+    /Missing GATEIO_API_KEY/,
+  );
+});

@@ -4,6 +4,7 @@ import { Decimal } from "decimal.js";
 import {
   locked,
   filled,
+  summary,
   exposure,
   validId,
   type Writer,
@@ -183,7 +184,7 @@ export async function drive(j: Writer, v: Venue, h: Header) {
     j.append({ type: "accepted", id: validId(String(id)) });
     if (!ioc) await delay(s.requoteMs);
   }
-  return j.state;
+  return summary(j.state);
 }
 export async function execute(t: Target, o: RunOptions) {
   const live = mode(o),
@@ -197,7 +198,9 @@ export async function execute(t: Target, o: RunOptions) {
       j.append({
         type: "start",
         version: 1,
-        ...t,
+        exchange: t.exchange,
+        market: t.market,
+        base: t.base,
         live,
         account,
         symbol: b.symbol,
@@ -217,10 +220,10 @@ export async function cancel(o: RunOptions) {
     check(live === h.live, "Journal mode mismatch");
     const { v, account } = connect(h, live);
     match(h, h, o, account);
-    if (j.state.reason) return j.state;
+    if (j.state.reason) return summary(j.state);
     for (const order of j.state.orders.filter((x) => !x.terminal))
       await settle(j, v, h, order, true);
     j.append({ type: "end", reason: "cancelled by user" });
-    return j.state;
+    return summary(j.state);
   });
 }

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { Decimal } from "decimal.js";
-import { locked, filled, exposure, validId, } from "./journal.js";
+import { locked, filled, summary, exposure, validId, } from "./journal.js";
 import { plan, quote, round, settings } from "./model.js";
 import { check, num } from "./types.js";
 import { credentials, factories, validateTarget, } from "./venues/index.js";
@@ -140,7 +140,7 @@ export async function drive(j, v, h) {
         if (!ioc)
             await delay(s.requoteMs);
     }
-    return j.state;
+    return summary(j.state);
 }
 export async function execute(t, o) {
     const live = mode(o), { v, account } = connect(t, live);
@@ -152,7 +152,9 @@ export async function execute(t, o) {
             j.append({
                 type: "start",
                 version: 1,
-                ...t,
+                exchange: t.exchange,
+                market: t.market,
+                base: t.base,
                 live,
                 account,
                 symbol: b.symbol,
@@ -173,10 +175,10 @@ export async function cancel(o) {
         const { v, account } = connect(h, live);
         match(h, h, o, account);
         if (j.state.reason)
-            return j.state;
+            return summary(j.state);
         for (const order of j.state.orders.filter((x) => !x.terminal))
             await settle(j, v, h, order, true);
         j.append({ type: "end", reason: "cancelled by user" });
-        return j.state;
+        return summary(j.state);
     });
 }

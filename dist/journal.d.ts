@@ -46,8 +46,25 @@ export interface JournalState {
 }
 export declare function validId(id: unknown): string;
 export declare function filled(s: JournalState): Decimal;
+export declare function summary(s: JournalState): {
+    filledQuantity: number;
+    remainingQuantity: number | null;
+    openOrderIds: string[];
+    unacknowledgedIntent: boolean;
+    header?: Header;
+    orders: Owned[];
+    reason?: string;
+};
 export declare function exposure(s: JournalState): Decimal;
-export declare function status(path: string): JournalState;
+export declare function status(path: string): {
+    filledQuantity: number;
+    remainingQuantity: number | null;
+    openOrderIds: string[];
+    unacknowledgedIntent: boolean;
+    header?: Header;
+    orders: Owned[];
+    reason?: string;
+};
 export interface Writer {
     state: JournalState;
     append(e: Event): void;

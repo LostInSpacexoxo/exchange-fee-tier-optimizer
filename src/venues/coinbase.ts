@@ -35,6 +35,9 @@ export const coinbase: Factory = (
                 d?.contract_root_unit,
                 p.base_display_symbol,
                 p.base_currency_id,
+                ({ ETP: "ETH", BIP: "BTC" } as Record<string, string>)[
+                  p.product_id.split("-")[0]
+                ],
               ].some((x) => x?.toUpperCase() === base)
             );
           });
